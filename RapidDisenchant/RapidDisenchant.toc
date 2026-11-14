@@ -3,7 +3,7 @@
 ## Notes: Filter, select, and disenchant equipment from your bags.
 ## Notes-zhCN: 筛选、选择并分解背包中的装备。
 ## Author: RapidDisenchant
-## Version: 2.0.0
+## Version: 2.0.1
 ## SavedVariablesPerCharacter: RapidDisenchantDB
 
 DisenchantData.lua
