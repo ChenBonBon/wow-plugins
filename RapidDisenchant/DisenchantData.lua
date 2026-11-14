@@ -4,8 +4,8 @@ ns.disenchantData = {
     schema = 1,
     ready = true,
     source = "https://www.wowhead.com",
-    generatedAt = "2026-10-25T04:50:38+00:00",
-    count = 84758,
+    generatedAt = "2026-11-14T01:18:27+00:00",
+    count = 84757,
     items = {
         [647] = true,
         [720] = true,
@@ -84764,6 +84764,5 @@ ns.disenchantData = {
         [284846] = true,
         [285876] = true,
         [285877] = true,
-        [288333] = true,
     },
 }
