@@ -98,8 +98,8 @@ local function ReadItem(bag, slot)
         end
         return
     end
-    -- Require explicit Wowhead whitelist membership as well as equipment checks.
-    if (classID ~= 2 and classID ~= 4) or quality < 2 or quality > 4 then return end
+    -- Require explicit Wowhead whitelist membership as well as equipment checks (2=Weapon, 4=Armor, 19=Profession).
+    if (classID ~= 2 and classID ~= 4 and classID ~= 19) or quality < 2 or quality > 4 then return end
     if not equipLoc or equipLoc == "" or equipLoc == "INVTYPE_BAG" or equipLoc == "INVTYPE_TABARD" or equipLoc == "INVTYPE_BODY" then return end
     local location = ItemLocation:CreateFromBagAndSlot(bag, slot)
     local guid = C_Item.GetItemGUID(location)
@@ -124,6 +124,8 @@ local function Matches(item)
     end
     if f.armor == "WEAPON" then
         if item.classID ~= 2 then return false end
+    elseif f.armor == "PROFESSION" then
+        if item.classID ~= 19 then return false end
     elseif f.armor ~= nil then
         if item.classID ~= 4 or item.subclassID ~= f.armor then return false end
     end
@@ -411,14 +413,15 @@ local function CreateWindow()
 
     Label(window, "部位", 22, -42)
     local slots = { { "全部部位" } }
-    for _, token in ipairs({ "HEAD", "NECK", "SHOULDER", "CLOAK", "CHEST", "WRIST", "HAND", "WAIST", "LEGS", "FEET", "FINGER", "TRINKET", "WEAPON", "2HWEAPON", "WEAPONMAINHAND", "WEAPONOFFHAND", "HOLDABLE", "SHIELD", "RANGED", "RANGEDRIGHT", "THROWN" }) do
+    local slotFallbacks = { PROFESSION_TOOL = "专业工具", PROFESSION_GEAR = "专业配饰" }
+    for _, token in ipairs({ "HEAD", "NECK", "SHOULDER", "CLOAK", "CHEST", "WRIST", "HAND", "WAIST", "LEGS", "FEET", "FINGER", "TRINKET", "WEAPON", "2HWEAPON", "WEAPONMAINHAND", "WEAPONOFFHAND", "HOLDABLE", "SHIELD", "RANGED", "RANGEDRIGHT", "THROWN", "PROFESSION_TOOL", "PROFESSION_GEAR" }) do
         local equipLoc = "INVTYPE_" .. token
-        slots[#slots + 1] = { _G[equipLoc] or token, equipLoc }
+        slots[#slots + 1] = { _G[equipLoc] or slotFallbacks[token] or token, equipLoc }
     end
     Dropdown(window, 22, -60, 165, slots, "slot")
     Label(window, "装备类型", 235, -42)
     Dropdown(window, 235, -60, 165, {
-        { "全部类型（含武器）" }, { "仅武器", "WEAPON" }, { "布甲", 1 }, { "皮甲", 2 },
+        { "全部类型" }, { "仅武器", "WEAPON" }, { "专业装备", "PROFESSION" }, { "布甲", 1 }, { "皮甲", 2 },
         { "锁甲", 3 }, { "板甲", 4 }, { "盾牌", 6 }, { "其他护甲", 0 },
     }, "armor")
     Label(window, "品质", 448, -42)

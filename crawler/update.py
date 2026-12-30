@@ -84,10 +84,11 @@ def sanitize_proxy(proxy):
 def build_url(min_id=None, max_id=None, strict_min=False):
     """Build a retail Wowhead list URL for quality 2-4 disenchantable items."""
     # Filter IDs from Wowhead Filter.init:
-    # 161=available to players, 195=equippable, 8=disenchantable, 151=item ID (1=">", 2=">=", 4="<=").
-    filters = [161, 195, 8]
-    ops = [1, 1, 1]
-    vals = [0, 0, 0]
+    # 161=available to players, 8=disenchantable, 151=item ID (1=">", 2=">=", 4="<=").
+    # Omit 195 (equippable) because Wowhead excludes Profession equipment (classs=19) from it.
+    filters = [161, 8]
+    ops = [1, 1]
+    vals = [0, 0]
     if min_id is not None:
         if type(min_id) is not int or min_id < 0:
             raise ValueError("min_id must be a non-negative integer")
@@ -169,7 +170,8 @@ def parse_page(html):
         if not isinstance(item, dict) or type(item.get("id")) is not int or item["id"] <= 0:
             raise ValueError("Invalid item ID")
         item_id = item["id"]
-        class_ok = item.get("classs") in (None, 2, 4)
+        # 2=Weapon, 4=Armor, 19=Profession equipment (tools & accessories).
+        class_ok = item.get("classs") in (None, 2, 4, 19)
         quality_ok = item.get("quality") in (None, 2, 3, 4)
         if class_ok and quality_ok:
             equip_ids.add(item_id)

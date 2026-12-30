@@ -36,7 +36,7 @@ python crawler/update.py --workers 2 --delay 2 --retries 3
 
 ## 工作原理
 
-脚本访问 Wowhead 正式服列表页 `https://www.wowhead.com/items/quality:2:3:4`，使用筛选 ID `161`（玩家可用）、`195`（可装备）、`8`（可分解）以及 `151`（物品 ID 区间）分段抓取：
+脚本访问 Wowhead 正式服列表页 `https://www.wowhead.com/items/quality:2:3:4`，使用筛选 ID `161`（玩家可用）、`8`（可分解）以及 `151`（物品 ID 区间）分段抓取，涵盖武器、护甲与专业装备（工具/配饰，不加 `195` 以避免 Wowhead 将专业装备排除）：
 
 - **Item ID 分段替代装等二分**：不再按 `type × slot × min-level/max-level` 拆分，既无需手工维护装备类型/部位映射表，也彻底避免了装等筛选触发的 40+ MB 奖励变体展开，单页 gzip 体积保持在 ~100–260 KB。
 - **三种运行路径**：

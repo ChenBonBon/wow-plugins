@@ -88,15 +88,15 @@ class UpdateTests(unittest.TestCase):
     def test_build_url_id_ranges(self):
         self.assertEqual(
             update.build_url(1, 5000),
-            "https://www.wowhead.com/items/quality:2:3:4?filter=161:195:8:151:151;1:1:1:2:4;0:0:0:1:5000",
+            "https://www.wowhead.com/items/quality:2:3:4?filter=161:8:151:151;1:1:2:4;0:0:1:5000",
         )
         self.assertEqual(
             update.build_url(285877, strict_min=True),
-            "https://www.wowhead.com/items/quality:2:3:4?filter=161:195:8:151;1:1:1:1;0:0:0:285877",
+            "https://www.wowhead.com/items/quality:2:3:4?filter=161:8:151;1:1:1;0:0:285877",
         )
         self.assertEqual(
             update.build_url(1),
-            "https://www.wowhead.com/items/quality:2:3:4?filter=161:195:8:151;1:1:1:2;0:0:0:1",
+            "https://www.wowhead.com/items/quality:2:3:4?filter=161:8:151;1:1:2;0:0:1",
         )
         for args in ((-1, 10), (1, 0), (10, 5), (True, 10), (1, True)):
             with self.subTest(args=args), self.assertRaises(ValueError):
@@ -114,14 +114,15 @@ class UpdateTests(unittest.TestCase):
         mixed = page([], items=[
             {"id": 10, "classs": 2, "quality": 4},
             {"id": 20, "classs": 4, "quality": 2},
-            {"id": 30, "classs": 19, "quality": 3},  # non-weapon/armor (e.g. profession tool)
+            {"id": 25, "classs": 19, "quality": 2},  # profession equipment (e.g. tailoring robe)
+            {"id": 30, "classs": 15, "quality": 3},  # miscellaneous non-equipment
             {"id": 40, "classs": 4, "quality": 5},   # legendary
         ])
         parsed_mixed = update.parse_page(mixed)
-        self.assertEqual(parsed_mixed["ids"], [10, 20])
+        self.assertEqual(parsed_mixed["ids"], [10, 20, 25])
         self.assertEqual(parsed_mixed["excludedIds"], [30, 40])
-        self.assertEqual(parsed_mixed["rawCount"], 4)
-        self.assertEqual(parsed_mixed["totalFound"], 4)
+        self.assertEqual(parsed_mixed["rawCount"], 5)
+        self.assertEqual(parsed_mixed["totalFound"], 5)
         self.assertFalse(parsed_mixed["truncated"])
 
     def test_parse_note_items_found_and_truncation_signals(self):
@@ -254,7 +255,7 @@ class UpdateTests(unittest.TestCase):
         online_items = [
             {"id": i, "classs": 4, "quality": 3}
             for i in range(1, 62) if i != 5 and i != 40
-        ] + [{"id": 40, "classs": 19, "quality": 3}]
+        ] + [{"id": 40, "classs": 15, "quality": 3}]
         fetch, calls = make_fake_wowhead(online_items, limit=10)
         baseline = {
             "ids": [i for i in range(1, 61) if i != 40],
