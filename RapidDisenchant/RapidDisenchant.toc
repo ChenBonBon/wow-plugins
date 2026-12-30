@@ -1,9 +1,9 @@
-## Interface: 120105, 120100, 120007, 120005, 120001
+## Interface: 120107, 120105, 120100, 120007, 120005, 120001
 ## Title: RapidDisenchant
 ## Notes: Filter, select, and disenchant equipment from your bags.
 ## Notes-zhCN: 筛选、选择并分解背包中的装备。
 ## Author: RapidDisenchant
-## Version: 2.0.1
+## Version: 2.0.2
 ## SavedVariablesPerCharacter: RapidDisenchantDB
 
 RapidDisenchant.lua

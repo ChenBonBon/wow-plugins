@@ -39,7 +39,7 @@
 python crawler/update.py
 ```
 
-成功后将更新后的 `RapidDisenchant_Data/DisenchantData.lua` 复制到游戏插件目录并 `/reload`。当前已附带首次抓取生成的 84,757 个唯一物品 ID，可直接安装测试。抓取失败不覆盖旧数据，支持缓存恢复和指定游戏输出路径，详见 [crawler/README.md](crawler/README.md)。游戏内无法联网运行此脚本。
+成功后将更新后的 `RapidDisenchant_Data/DisenchantData.lua` 复制到游戏插件目录并 `/reload`。当前已附带抓取生成的 84,754 个唯一物品 ID，可直接安装测试。抓取失败不覆盖旧数据，支持缓存恢复和指定游戏输出路径，详见 [crawler/README.md](crawler/README.md)。游戏内无法联网运行此脚本。
 
 当前实现使用正式服 Lua API 和安全法术定向按钮（`type="spell"` + `target-bag`/`target-slot`），尚未进行游戏内验证，请在实际客户端中验证分解按钮与新版下拉菜单表现。
 
