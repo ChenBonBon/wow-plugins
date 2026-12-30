@@ -24,14 +24,14 @@ python crawler/update.py --resume crawler/outputs/<run_id> --workers 3 --delay 1
 
 脚本仅访问 Wowhead 正式服的武器和护甲列表，固定要求“玩家可用 + 可装备 + 可分解”，覆盖优秀、精良、史诗品质。使用此前爬虫确认过的筛选 ID：161、195、8，其中可分解为 `8=1`。这些 ID 和页面格式未来可能变化，需要维护；数据来源为第三方，并非游戏官方保证。
 
-结果写入 `RapidDisenchant/DisenchantData.lua`，可直接随插件发布，不需要旧仓库或旧插件的全局变量。插件只显示白名单中收录的装备；未收录或数据未生成时不放行。
+结果写入 `RapidDisenchant_Data/DisenchantData.lua`，作为按需加载数据子插件随主插件发布，不需要旧仓库或旧插件的全局变量。插件只显示白名单中收录的装备；未收录或数据未生成时不放行。
 
 ## 流程与失败恢复
 
 - 按类别和品质开始查询；达到 1000 条或发现截断标记时，按类型、再按部位拆分，必要时继续二分物品等级区间（0–9999，使用页面确认的 `min-level` / `max-level` 字段）。
 - 等级筛选可能展开同一物品的多条奖励变体，先按物品 ID 去重，再判断唯一 ID 数量是否达到保守上限。白名单以基础 ID 为粒度，不区分奖励变体。
 - 单一物品等级仍截断，或拆分结果未包含父查询中已有的物品，则停止，避免发布已知不完整结果。不假定分页可以绕过上限。
-- 不绕过验证码或访问限制；遇到 HTTP 错误、挑战页面、无法解析的数据会停止。
+- 不绕过验证码或访问限制；遇到永久 4xx、挑战页面、无法解析的数据会立即停止。对瞬态网络/SSL 断连及 HTTP 429/5xx 默认指数退避重试 3 次（可通过 `--retries` 调整，默认启用 gzip 压缩传输）。
 - 成功解析的 HTML 缓存在 `crawler/outputs/<run_id>/`，报告为 `report.json`。
 - 所有查询成功且结果非空后，才原子替换插件数据；此前失败不修改旧数据。
 - 默认全局请求启动间隔 2 秒，可用 `--delay 3` 调整，不允许低于 1 秒；各线程共用限速器。
@@ -49,7 +49,7 @@ python crawler/update.py --resume crawler/outputs/<run_id>
 可直接指定游戏中的数据文件：
 
 ```powershell
-python crawler/update.py --output "D:/World of Warcraft/_retail_/Interface/AddOns/RapidDisenchant/DisenchantData.lua"
+python crawler/update.py --output "D:/World of Warcraft/_retail_/Interface/AddOns/RapidDisenchant_Data/DisenchantData.lua"
 ```
 
 请先安装完整插件。更新后输入 `/reload`；首次安装新增文件后建议重启游戏。界面显示抓取开始时间（UTC），便于检查加载的数据版本。

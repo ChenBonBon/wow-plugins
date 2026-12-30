@@ -1,0 +1,10 @@
+## Interface: 120105, 120100, 120007, 120005, 120001
+## Title: RapidDisenchant Data
+## Notes: On-demand disenchantable item whitelist for RapidDisenchant.
+## Notes-zhCN: RapidDisenchant 按需加载的可分解物品白名单数据。
+## Author: RapidDisenchant
+## Version: 2.0.1
+## LoadOnDemand: 1
+## Dependencies: RapidDisenchant
+
+DisenchantData.lua

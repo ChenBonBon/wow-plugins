@@ -6,5 +6,4 @@
 ## Version: 2.0.1
 ## SavedVariablesPerCharacter: RapidDisenchantDB
 
-DisenchantData.lua
 RapidDisenchant.lua

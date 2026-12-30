@@ -1,12 +1,35 @@
+import gzip
+import http.client
 import json
 from pathlib import Path
+import ssl
 import tempfile
 import threading
 import time
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError, URLError
 
 import update
+
+
+class FakeResponse:
+    def __init__(self, body, url, headers=None):
+        self._body = body
+        self._url = url
+        self.headers = headers or {}
+
+    def geturl(self):
+        return self._url
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
 
 
 def page(ids, extra=""):
@@ -76,6 +99,21 @@ class UpdateTests(unittest.TestCase):
     def test_normal_site_captcha_configuration_is_not_a_challenge(self):
         self.assertEqual(update.parse_page(page([1]) + ' recaptchaSiteKey="key"; skipCaptcha=true;'), ([1], False))
 
+    def test_item_name_with_challenge_phrase_is_not_false_positive(self):
+        html = '<title>Armor - Wowhead</title>var listviewitems = [{"id": 7, "name": "Access Denied Blade - Just a Moment"}];'
+        self.assertEqual(update.parse_page(html), ([7], False))
+
+    def test_parse_failure_includes_title_and_saves_diagnostic_html(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bad_html = "<html><head><title>Wowhead Maintenance</title></head><body>Oops</body></html>"
+            crawler = update.Crawler(directory, fetch=lambda _: bad_html)
+            with self.assertRaisesRegex(ValueError, "Wowhead Maintenance"):
+                crawler.query("armor", 2)
+            self.assertEqual((Path(directory) / "last_error.html").read_text(encoding="utf-8"), bad_html)
+            # Failed page must not be cached under the URL hash.
+            html_files = sorted(p.name for p in Path(directory).glob("*.html"))
+            self.assertEqual(html_files, ["last_error.html"])
+
     def test_invalid_ids_fail(self):
         for ids in ([True], [0], [-1], ["1"]):
             with self.subTest(ids=ids), self.assertRaises(ValueError):
@@ -131,6 +169,8 @@ class UpdateTests(unittest.TestCase):
     def test_export_is_sorted_and_uses_private_namespace(self):
         lua = update.render_lua([3, 1, 3], "2026-10-25T00:00:00+00:00")
         self.assertIn("local _, ns = ...", lua)
+        self.assertIn("ns.disenchantData = data", lua)
+        self.assertIn("_G.RapidDisenchant_SetData(data)", lua)
         self.assertIn("count = 2", lua)
         self.assertLess(lua.index("[1]"), lua.index("[3]"))
 
@@ -152,6 +192,92 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertIn("ready = true", output.read_text(encoding="utf-8"))
             self.assertTrue(json.loads((Path(directory) / "report.json").read_text())["complete"])
+
+    def test_download_retries_transient_ssl_and_network_errors(self):
+        url = update.build_url("armor", 2)
+        crawler = update.Crawler("unused", delay=1, retries=3)
+        attempts = [
+            URLError(ssl.SSLEOFError(8, "EOF occurred in violation of protocol")),
+            http.client.IncompleteRead(b"partial"),
+            FakeResponse(b"ok", url),
+        ]
+        with patch.object(crawler, "wait_for_request"), \
+                patch.object(crawler.stop, "wait", return_value=False) as wait, \
+                patch.object(update, "urlopen", side_effect=attempts) as mocked:
+            self.assertEqual(crawler.download(url), "ok")
+        self.assertEqual(mocked.call_count, 3)
+        self.assertEqual(wait.call_count, 2)
+
+    def test_download_does_not_retry_permanent_http_4xx(self):
+        url = update.build_url("armor", 2)
+        crawler = update.Crawler("unused", delay=1, retries=3)
+        error = HTTPError(url, 403, "Forbidden", {}, None)
+        with patch.object(crawler, "wait_for_request"), \
+                patch.object(update, "urlopen", side_effect=error) as mocked:
+            with self.assertRaises(HTTPError) as ctx:
+                crawler.download(url)
+        ctx.exception.close()
+        self.assertEqual(mocked.call_count, 1)
+
+    def test_download_retries_http_429_and_5xx(self):
+        url = update.build_url("armor", 2)
+        crawler = update.Crawler("unused", delay=1, retries=2)
+        attempts = [
+            HTTPError(url, 429, "Too Many Requests", {"Retry-After": "12"}, None),
+            HTTPError(url, 503, "Service Unavailable", {}, None),
+            FakeResponse(b"ok", url),
+        ]
+        with patch.object(crawler, "wait_for_request"), \
+                patch.object(crawler.stop, "wait", return_value=False) as wait, \
+                patch.object(update, "urlopen", side_effect=attempts) as mocked:
+            self.assertEqual(crawler.download(url), "ok")
+        self.assertEqual(mocked.call_count, 3)
+        self.assertGreaterEqual(wait.call_args_list[0].args[0], 12.0)
+
+    def test_download_raises_after_retries_exhausted(self):
+        url = update.build_url("armor", 2)
+        crawler = update.Crawler("unused", delay=1, retries=1)
+        errors = [
+            URLError(ssl.SSLEOFError(8, "EOF")),
+            URLError(ssl.SSLEOFError(8, "EOF")),
+        ]
+        with patch.object(crawler, "wait_for_request"), \
+                patch.object(crawler.stop, "wait", return_value=False), \
+                patch.object(update, "urlopen", side_effect=errors) as mocked:
+            with self.assertRaises(URLError):
+                crawler.download(url)
+        self.assertEqual(mocked.call_count, 2)
+
+    def test_download_decompresses_gzip_response(self):
+        url = update.build_url("armor", 2)
+        crawler = update.Crawler("unused", delay=1, retries=0)
+        payload = page([10, 20]).encode("utf-8")
+        response = FakeResponse(gzip.compress(payload), url, {"Content-Encoding": "gzip"})
+        seen_headers = {}
+        def fake_urlopen(request, timeout=45):
+            seen_headers.update(dict(request.header_items()))
+            return response
+        with patch.object(crawler, "wait_for_request"), \
+                patch.object(update, "urlopen", side_effect=fake_urlopen):
+            self.assertEqual(crawler.download(url), payload.decode("utf-8"))
+        self.assertEqual(seen_headers.get("Accept-encoding"), "gzip")
+
+    def test_download_rejects_unexpected_redirect_without_retry(self):
+        url = update.build_url("armor", 2)
+        crawler = update.Crawler("unused", delay=1, retries=3)
+        response = FakeResponse(b"ok", "https://example.com/items/armor")
+        with patch.object(crawler, "wait_for_request"), \
+                patch.object(update, "urlopen", return_value=response) as mocked:
+            with self.assertRaisesRegex(ValueError, "Unexpected redirect"):
+                crawler.download(url)
+        self.assertEqual(mocked.call_count, 1)
+
+    def test_resume_cache_hit_does_not_rewrite_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            update.Crawler(directory, fetch=lambda _: page([1])).query("armor", 2)
+            with patch.object(update, "atomic_write") as write_mock:
+                self.assertEqual(update.Crawler(directory, fetch=lambda _: page([2])).query("armor", 2), {1})
+            write_mock.assert_not_called()
 
 
 if __name__ == "__main__":
