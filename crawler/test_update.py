@@ -279,6 +279,90 @@ class UpdateTests(unittest.TestCase):
                 self.assertEqual(update.Crawler(directory, fetch=lambda _: page([2])).query("armor", 2), {1})
             write_mock.assert_not_called()
 
+    def test_validate_and_sanitize_proxy(self):
+        self.assertEqual(update.validate_proxy(" http://127.0.0.1:7890 "), "http://127.0.0.1:7890")
+        self.assertEqual(update.sanitize_proxy("http://user:secret@127.0.0.1:7890/"), "http://127.0.0.1:7890")
+        self.assertEqual(update.sanitize_proxy("HTTPS://[::1]:8443"), "https://[::1]:8443")
+        for bad in (
+            "",
+            "   ",
+            "127.0.0.1:7890",
+            "socks5://127.0.0.1:7890",
+            "http://",
+            "http://127.0.0.1:0",
+            "http://127.0.0.1:99999",
+            "http://127.0.0.1:abc",
+            "http://127.0.0.1:7890/path",
+            "http://127.0.0.1:7890?a=1",
+            "http://127.0.0.1:7890 foo",
+        ):
+            with self.subTest(proxy=bad), self.assertRaises(ValueError):
+                update.validate_proxy(bad)
+
+    def test_crawler_with_proxy_uses_proxy_opener(self):
+        url = update.build_url("armor", 2)
+        crawler = update.Crawler("unused", delay=1, retries=0, proxy="http://127.0.0.1:7890")
+        self.assertIsNotNone(crawler.opener)
+        proxy_handlers = [h for h in crawler.opener.handlers if isinstance(h, update.ProxyHandler)]
+        self.assertEqual(len(proxy_handlers), 1)
+        self.assertEqual(proxy_handlers[0].proxies, {
+            "http": "http://127.0.0.1:7890",
+            "https": "http://127.0.0.1:7890",
+        })
+        with patch.object(crawler, "wait_for_request"), \
+                patch.object(crawler.opener, "open", return_value=FakeResponse(b"ok", url)) as opener_open, \
+                patch.object(update, "urlopen") as default_urlopen:
+            self.assertEqual(crawler.download(url), "ok")
+        opener_open.assert_called_once()
+        default_urlopen.assert_not_called()
+
+    def test_download_creates_fresh_request_per_retry(self):
+        url = update.build_url("armor", 2)
+        crawler = update.Crawler("unused", delay=1, retries=1, proxy="http://127.0.0.1:7890")
+        seen_requests = []
+
+        def fake_open(request, timeout=45):
+            seen_requests.append(request)
+            request.set_proxy("127.0.0.1:7890", "http")
+            if len(seen_requests) == 1:
+                raise URLError("temporary failure")
+            return FakeResponse(b"ok", url)
+
+        with patch.object(crawler, "wait_for_request"), \
+                patch.object(crawler.stop, "wait", return_value=False), \
+                patch.object(crawler.opener, "open", side_effect=fake_open):
+            self.assertEqual(crawler.download(url), "ok")
+        self.assertEqual(len(seen_requests), 2)
+        self.assertIsNot(seen_requests[0], seen_requests[1])
+
+    def test_main_proxy_flag_passed_and_sanitized_in_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "Data.lua"
+            captured = {}
+            original_init = update.Crawler.__init__
+
+            def spy_init(self, *args, **kwargs):
+                captured["proxy"] = kwargs.get("proxy")
+                return original_init(self, *args, **kwargs)
+
+            with patch.object(update.Crawler, "__init__", spy_init), \
+                    patch.object(update.Crawler, "collect", return_value=[1, 2]):
+                code = update.main([
+                    "--resume", directory,
+                    "--output", str(output),
+                    "--proxy", "http://user:secret@127.0.0.1:7890",
+                ])
+            self.assertEqual(code, 0)
+            self.assertEqual(captured["proxy"], "http://user:secret@127.0.0.1:7890")
+            report = json.loads((Path(directory) / "report.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["proxy"], "http://127.0.0.1:7890")
+            self.assertNotIn("secret", json.dumps(report))
+
+    def test_main_rejects_invalid_proxy(self):
+        with self.assertRaises(SystemExit) as ctx:
+            update.main(["--proxy", "socks5://127.0.0.1:7890"])
+        self.assertEqual(ctx.exception.code, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

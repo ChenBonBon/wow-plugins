@@ -12,6 +12,14 @@ python crawler/update.py
 python crawler/update.py --workers 3 --delay 1
 ```
 
+如需通过 HTTP/HTTPS 代理访问，可使用 `--proxy` 指定代理地址（会覆盖环境变量与系统代理；未指定时默认兼容 `HTTP_PROXY` / `HTTPS_PROXY` 环境变量及系统代理）：
+
+```powershell
+python crawler/update.py --proxy http://127.0.0.1:7890
+```
+
+`--proxy` 仅支持 `http://` 和 `https://` 协议（支持带认证的 `http://user:pass@host:port`）；终端输出与 `report.json` 会自动脱敏隐藏其中的用户名和密码。
+
 `--workers` 范围 1–6，设为 1 可退回串行。`--delay` 是所有线程共享的请求启动间隔，默认 2 秒、最低 1 秒，不是每个线程各自的限速。线程数限制同时工作的查询树；实际请求并发可能更低。网络等待可重叠，但不会承诺按线程数等比例提速，解析、大页面、全局限速和查询树不均衡仍会影响耗时。遇到限流应增加间隔或减少线程，而不是继续提高并发。
 
 正在运行的旧进程不会自动切换：先按 Ctrl+C 停止，等待进程退出，再使用原运行目录继续：

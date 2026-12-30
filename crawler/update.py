@@ -16,7 +16,8 @@ import tempfile
 import threading
 import time
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+from urllib.request import ProxyHandler, Request, build_opener, urlopen
 import zlib
 
 BASE = "https://www.wowhead.com"
@@ -121,14 +122,44 @@ def parse_page(html):
     return ids, len(ids) >= LIMIT or truncated or any(n > len(items) for n in totals)
 
 
+def validate_proxy(proxy):
+    if not isinstance(proxy, str):
+        raise ValueError("Proxy must be a string URL")
+    proxy = proxy.strip()
+    if not proxy or any(char.isspace() for char in proxy):
+        raise ValueError("Proxy must be an http:// or https:// URL without whitespace")
+    parsed = urlsplit(proxy)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc or not parsed.hostname:
+        raise ValueError("Proxy must be an http:// or https:// URL (e.g. http://127.0.0.1:7890)")
+    try:
+        port = parsed.port
+    except ValueError as error:
+        raise ValueError(f"Invalid proxy port: {error}") from error
+    if port == 0:
+        raise ValueError("Invalid proxy port: 0")
+    if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+        raise ValueError("Proxy URL must not include a path, query, or fragment")
+    return proxy
+
+
+def sanitize_proxy(proxy):
+    parsed = urlsplit(validate_proxy(proxy))
+    host = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
+    port = f":{parsed.port}" if parsed.port is not None else ""
+    return f"{parsed.scheme.lower()}://{host}{port}"
+
+
 class Crawler:
-    def __init__(self, run_dir, delay=2.0, fetch=None, workers=3, retries=3):
+    def __init__(self, run_dir, delay=2.0, fetch=None, workers=3, retries=3, proxy=None):
         self.run_dir = Path(run_dir)
         self.delay = delay
         self.fetch = fetch or self.download
         self.report = []
         self.workers = workers
         self.retries = retries
+        self.proxy = validate_proxy(proxy) if proxy is not None else None
+        self.opener = (build_opener(ProxyHandler({"http": self.proxy, "https": self.proxy}))
+                       if self.proxy is not None else None)
         self.lock = threading.Lock()
         self.rate_lock = threading.Lock()
         self.stop = threading.Event()
@@ -152,15 +183,16 @@ class Crawler:
         return backoff
 
     def download(self, url):
-        request = Request(url, headers={
-            "User-Agent": "RapidDisenchant-data-updater/0.1",
-            "Accept-Encoding": "gzip",
-        })
+        open_url = self.opener.open if self.opener is not None else urlopen
         for attempt in range(self.retries + 1):
             self.wait_for_request()
             retry_after = None
+            request = Request(url, headers={
+                "User-Agent": "RapidDisenchant-data-updater/0.1",
+                "Accept-Encoding": "gzip",
+            })
             try:
-                with urlopen(request, timeout=45) as response:
+                with open_url(request, timeout=45) as response:
                     if response.geturl().split("/items/", 1)[0] != BASE:
                         raise ValueError("Unexpected redirect")
                     raw = response.read()
@@ -277,17 +309,29 @@ def main(argv=None):
                         metavar="1-6", help="Parallel category/quality workers (default 3)")
     parser.add_argument("--retries", type=int, default=3,
                         help="Retry attempts for transient network/SSL/5xx errors (default 3)")
+    parser.add_argument("--proxy",
+                        help="HTTP/HTTPS proxy URL (e.g. http://127.0.0.1:7890); overrides HTTP_PROXY/HTTPS_PROXY")
     args = parser.parse_args(argv)
     if args.delay < 1 or not args.delay < float("inf"):
         parser.error("--delay must be finite and >= 1")
     if args.retries < 0:
         parser.error("--retries must be >= 0")
+    proxy = None
+    if args.proxy is not None:
+        try:
+            proxy = validate_proxy(args.proxy)
+        except ValueError as error:
+            parser.error(str(error))
     now = datetime.now(timezone.utc)
     run_dir = args.resume or ROOT / "crawler" / "outputs" / now.strftime("%Y%m%dT%H%M%S%fZ")
-    crawler = Crawler(run_dir, args.delay, workers=args.workers, retries=args.retries)
+    crawler = Crawler(run_dir, args.delay, workers=args.workers, retries=args.retries, proxy=proxy)
     print(f"Run directory: {run_dir}", flush=True)
     report = {"source": BASE, "filter": "disenchantable=yes", "complete": False,
               "workers": args.workers, "requestInterval": args.delay, "retries": args.retries}
+    if proxy is not None:
+        safe_proxy = sanitize_proxy(proxy)
+        report["proxy"] = safe_proxy
+        print(f"Proxy: {safe_proxy}", flush=True)
     try:
         ids = crawler.collect()
         timestamp = now.isoformat(timespec="seconds")
